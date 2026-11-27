@@ -1,6 +1,6 @@
 # agent-sim
 
-**iOS simulators for AI agents, on ordinary Linux machines.** No Mac, no GPU.
+**iOS simulators for AI agents, on ordinary Linux machines.** No Mac needed, and no GPU needed. If there is an NVIDIA GPU, agent-sim uses it.
 
 <p align="center"><img src="docs/images/dino.gif" width="540" alt="The dino game in Safari on an iOS simulator running on a Linux VM, played by a script that reads the screen and taps"></p>
 
@@ -29,6 +29,13 @@ tapped @e2 button "General"
 ```
 
 > **Status: early.** It works end to end; expect rough edges, and see [what does not work yet](docs/KNOWN_ISSUES.md).
+
+> **NVIDIA GPU support.** agent-sim now draws the phone's Metal on an NVIDIA GPU when one is present. It finds any
+> NVIDIA, GTX or RTX card with NVIDIA's driver by itself, with nothing to configure. On a GTX 1650 Ti laptop, the
+> first boot took **4 minutes instead of 29** on the CPU, and a warm reboot took **about 80 seconds**. Set
+> `AGENT_SIM_GPU=auto|nvidia|off` to choose: `auto` is the default, `nvidia` requires the GPU, and `off` forces the
+> CPU. On a machine without an NVIDIA GPU, nothing changes: Metal runs on the CPU (lavapipe), as before. Details are in
+> [NVIDIA GPU](#nvidia-gpu).
 
 ## Quick start
 
