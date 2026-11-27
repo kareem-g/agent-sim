@@ -126,6 +126,22 @@ with sudo (it asks on a terminal; without one it needs a cached sudo, or skips K
 leaves it off). On a cloud provider with VM memory snapshots, a booted phone can be saved and brought back running in
 about 20 seconds ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 
+## NVIDIA GPU
+
+A machine with an NVIDIA GPU and NVIDIA's own driver draws the phone's Metal on that GPU instead of lavapipe, Mesa's
+CPU Vulkan driver. Any model works. `agent-sim up` finds the GPU through `vulkaninfo`, or through the loaded NVIDIA
+kernel driver when `vulkaninfo` is not installed. On a laptop with a GTX 1650 Ti, a first boot took 4 minutes instead
+of 29, and a reboot took about 80 seconds.
+
+| `AGENT_SIM_GPU` | Metal runs on |
+|---|---|
+| `auto` (default) | the NVIDIA GPU when there is one, else lavapipe |
+| `nvidia` | the NVIDIA GPU; without one the phone does not start |
+| `off` | lavapipe, as before |
+
+`VK_ICD_FILENAMES`, in the environment or in x86Sim's `x86sim.env`, picks the driver itself and overrides
+`AGENT_SIM_GPU`.
+
 ## What it can and cannot tell you
 
 Pick the checks you need before putting agent-sim in CI:

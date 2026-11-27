@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Phones draw Metal on an NVIDIA GPU, any model, when NVIDIA's driver has one, instead of on lavapipe: on a GTX 1650 Ti
+  a first boot takes 4 minutes instead of 29. `AGENT_SIM_GPU=auto|nvidia|off` (default `auto`) controls it, and
+  `VK_ICD_FILENAMES` still overrides it.
 - `agent-sim doctor` checks what a phone needs on this machine (Linux x86-64, memory, user namespaces, the systemd
   user session, curl, tar, python3, ffmpeg, a Vulkan driver, x86Sim, the hooks, the iOS runtime, the phone and whether
   SpringBoard answers) and says what is missing, so a failed setup can be reported with something to go on.

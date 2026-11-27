@@ -22,6 +22,9 @@
 #                             nanoregistryd, accounts, media).
 #   AGENT_SIM_HOOKS=1         load agent-sim's hooks (hooks/prebuilt) into SpringBoard
 #   AGENT_SIM_KSM=1           share identical memory pages with other phones (KSM, when the kernel's is on)
+#   AGENT_SIM_GPU=auto        Metal on an NVIDIA GPU when NVIDIA's driver has one (any model), else lavapipe;
+#                             =nvidia requires the GPU (the phone does not start without one), =off always uses
+#                             lavapipe. VK_ICD_FILENAMES, here or in x86sim.env, overrides it.
 #   X86SIM_IO_MAX=0           x86Sim's desktop throttle off: by default it runs the phone in a scope with disk reads
 #                             and writes capped at 40 MB/s and low CPU and IO weight, which on a server only slows
 #                             cold boots (and moves the phone out of this unit's accounting)
@@ -66,6 +69,47 @@ stop_phone() {
 x86sim_config_sets() {
 	local cfg=${X86SIM_CONFIG:-$DATA/x86sim.env}
 	[ -f "$cfg" ] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?$1=" "$cfg"
+}
+
+# The Vulkan driver file of NVIDIA's own driver when it drives a GPU here (any model). Without vulkaninfo, a GPU in
+# the loaded NVIDIA kernel driver counts. Nouveau and machines without an NVIDIA GPU print nothing.
+nvidia_icd() {
+	local icd
+	for icd in /etc/vulkan/icd.d/nvidia_icd*.json /usr/share/vulkan/icd.d/nvidia_icd*.json; do
+		[ -f "$icd" ] || continue
+		if command -v vulkaninfo >/dev/null; then
+			VK_ICD_FILENAMES=$icd timeout 20 vulkaninfo --summary 2>/dev/null | grep -Eq '^\s*driverName\s*=\s*NVIDIA' || continue
+		else
+			compgen -G "/proc/driver/nvidia/gpus/*" >/dev/null || continue
+		fi
+		echo "$icd"
+		return
+	done
+	return 1
+}
+
+# Metal's Vulkan driver file(s) for the phone: VK_ICD_FILENAMES from here, else none when x86sim.env sets it (x86Sim
+# applies that), else the NVIDIA GPU (AGENT_SIM_GPU), else lavapipe on headless VMs when it is installed, else none
+# (the Vulkan loader picks).
+metal_icd() {
+	local gpu=${AGENT_SIM_GPU:-auto}
+	if [ -n "${VK_ICD_FILENAMES:-}" ]; then
+		echo "$VK_ICD_FILENAMES"
+		return
+	fi
+	x86sim_config_sets VK_ICD_FILENAMES && return
+	case $gpu in
+	auto | nvidia)
+		if nvidia_icd; then
+			echo "phone.sh: $DEVICE: Metal on the NVIDIA GPU" >&2
+			return
+		fi
+		[ "$gpu" = auto ] || { echo "phone.sh: AGENT_SIM_GPU=nvidia but NVIDIA's driver has no GPU here" >&2; return 1; }
+		;;
+	off) ;;
+	*) { echo "phone.sh: AGENT_SIM_GPU must be auto, nvidia or off" >&2; return 1; } ;;
+	esac
+	[ ! -f /usr/share/vulkan/icd.d/lvp_icd.json ] || echo /usr/share/vulkan/icd.d/lvp_icd.json
 }
 
 # Per-program environment that x86Sim applies as each phone process starts (launchd jobs and XPC services do not get
@@ -173,6 +217,8 @@ ensure_accessibility() {
 
 case $ACTION in
 start)
+	# chosen before the running phone stops, so a bad AGENT_SIM_GPU leaves it running
+	icd=$(metal_icd) || exit 1
 	stop_phone
 	fix_prefix
 	ensure_penv
@@ -196,13 +242,8 @@ start)
 		systemd-run --user --quiet --wait --collect --property=MemoryKSM=yes true 2>/dev/null; then
 		passthrough+=(--property=MemoryKSM=yes)
 	fi
-	# Default to lavapipe on headless VMs when it is installed; otherwise let the Vulkan loader pick a host GPU ICD.
-	# A driver chosen in x86sim.env (a GPU on a desktop) is x86Sim's to apply.
-	if [ -n "${VK_ICD_FILENAMES:-}" ]; then
-		passthrough+=(--setenv=VK_ICD_FILENAMES="$VK_ICD_FILENAMES")
-	elif ! x86sim_config_sets VK_ICD_FILENAMES && [ -f /usr/share/vulkan/icd.d/lvp_icd.json ]; then
-		passthrough+=(--setenv=VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json)
-	fi
+	# Metal's Vulkan driver (metal_icd); unset leaves it to x86sim.env or the Vulkan loader
+	[ -z "$icd" ] || passthrough+=(--setenv=VK_ICD_FILENAMES="$icd")
 	# Which programs draw through Metal (on Vulkan): agent-sim's measured default unless set here or in x86sim.env
 	if [ -n "${X86SIM_METAL:-}" ]; then
 		passthrough+=(--setenv=X86SIM_METAL="$X86SIM_METAL")
